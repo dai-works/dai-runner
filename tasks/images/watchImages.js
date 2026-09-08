@@ -10,10 +10,26 @@ import Logger from '../../utils/Logger.js';
 import CacheManager from '../../utils/CacheManager.js';
 import { createWatcher } from '../../utils/createWatcher.js';
 
+const IMAGE_RECOVERY_INTERVAL_MS = 30_000;
+
+/**
+ * watcher が取りこぼした source を、manifest と全出力との差分判定で回収する
+ */
+async function recoverMissedImages({ paths, options = {} } = {}) {
+  if (!paths?.src || !paths?.dist) {
+    throw new Error('paths.srcとpaths.distは必須パラメータです');
+  }
+  await optimizeImages(paths.src, paths.dist, options);
+}
+
 /**
  * 画像ファイルの監視と自動最適化を行うモジュール
  */
-export function watchImages({ paths, options = {} } = {}) {
+function watchImages({
+  paths,
+  options = {},
+  recoveryIntervalMs = IMAGE_RECOVERY_INTERVAL_MS,
+} = {}) {
   try {
     if (!paths || !paths.src || !paths.dist) {
       throw new Error('paths.srcとpaths.distは必須パラメータです');
@@ -65,6 +81,34 @@ export function watchImages({ paths, options = {} } = {}) {
       },
     });
 
+    // chokidar の初期走査完了時と一定間隔で全 source を再走査する。
+    // キャッシュ判定が manifest・内容ハッシュ・全出力を照合するため、処理済み画像は軽くスキップされる。
+    let recovery = null;
+    const runRecovery = () => {
+      if (recovery) return recovery;
+      recovery = recoverMissedImages({ paths, options })
+        .catch((err) => {
+          Logger.log(
+            'ERROR',
+            '画像の取りこぼし回収中にエラーが発生しました:',
+            err
+          );
+        })
+        .finally(() => {
+          recovery = null;
+        });
+      return recovery;
+    };
+    watcher.once('ready', runRecovery);
+    const recoveryTimer = setInterval(runRecovery, recoveryIntervalMs);
+    recoveryTimer.unref?.();
+    const closeWatcher = watcher.close.bind(watcher);
+    watcher.close = async () => {
+      clearInterval(recoveryTimer);
+      if (recovery) await recovery;
+      return closeWatcher();
+    };
+
     Logger.log('DEBUG', `画像ファイルの監視を開始しました: ${srcDir}`);
     return watcher; // 監視オブジェクトを返して、必要に応じて停止できるようにする
   } catch (err) {
@@ -77,5 +121,7 @@ export function watchImages({ paths, options = {} } = {}) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   watchImages();
 }
+
+export { IMAGE_RECOVERY_INTERVAL_MS, recoverMissedImages, watchImages };
 
 export default watchImages;

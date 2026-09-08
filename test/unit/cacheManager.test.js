@@ -38,7 +38,7 @@ test('CacheManagerは並行saveで両方のエントリを保持しremoveで削�
   assert.equal(second in manifest.files, true);
 });
 
-test('キャッシュ済みファイルはstat一致時にハッシュを読まずスキップする', async (t) => {
+test('キャッシュ済みファイルは内容ハッシュと全出力が一致した時だけスキップする', async (t) => {
   const dir = await makeTmpDir(t);
   const src = path.join(dir, 'image.png');
   const dist = path.join(dir, 'dist.png');
@@ -54,7 +54,26 @@ test('キャッシュ済みファイルはstat一致時にハッシュを読ま�
     return fs.readFile(...args);
   };
   assert.equal(await manager.shouldProcessFile(src, dist, options), false);
-  assert.equal(reads, 0);
+  assert.equal(reads, 1);
+});
+
+test('sizeとmtimeが同じでもsourceの内容ハッシュが変われば再処理する', async (t) => {
+  const dir = await makeTmpDir(t);
+  const src = path.join(dir, 'image.png');
+  const dist = path.join(dir, 'dist.png');
+  await fs.writeFile(src, 'old!');
+  await fs.writeFile(dist, 'output');
+  const manager = new CacheManager(path.join(dir, 'cache'));
+  await manager.initialize();
+  const options = { convertToWebp: false };
+  await manager.markProcessed(src, dist, options);
+
+  await fs.writeFile(src, 'new!');
+  const stat = await fs.stat(src);
+  manager.manifest.files[src].size = stat.size;
+  manager.manifest.files[src].mtimeMs = stat.mtimeMs;
+
+  assert.equal(await manager.shouldProcessFile(src, dist, options), true);
 });
 
 test('ファイル変更時は再処理し、旧形式manifestもハッシュで判定する', async (t) => {

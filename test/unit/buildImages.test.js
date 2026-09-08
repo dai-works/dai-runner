@@ -154,3 +154,47 @@ test('manifestと全出力が揃っていれば再処理をスキップする', 
   assert.equal((await fs.stat(distPath)).mtime.getTime(), past.getTime());
   assert.equal((await fs.stat(webpPath)).mtime.getTime(), past.getTime());
 });
+
+test('manifest未記録なら主出力が先に存在してもWebPを生成して記録する', async (t) => {
+  const dir = await makeTmpDir(t);
+  const src = path.join(dir, 'source/images');
+  const dist = path.join(dir, 'dist/images');
+  await Promise.all([
+    fs.mkdir(src, { recursive: true }),
+    fs.mkdir(dist, { recursive: true }),
+  ]);
+  const sourcePath = path.join(src, 'image.png');
+  const distPath = path.join(dist, 'image.png');
+  await sharp({
+    create: {
+      width: 2,
+      height: 2,
+      channels: 4,
+      background: { r: 255, g: 128, b: 0, alpha: 1 },
+    },
+  })
+    .png()
+    .toFile(sourcePath);
+  await fs.copyFile(sourcePath, distPath);
+
+  const cwd = process.cwd();
+  process.chdir(dir);
+  CacheManager.instances.clear();
+  t.after(() => {
+    process.chdir(cwd);
+    CacheManager.instances.clear();
+  });
+
+  await buildImages({
+    paths: { src, dist },
+    options: { convertToWebp: true, useCache: true },
+  });
+
+  const webpPath = path.join(dist, 'image.webp');
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(dir, '.dai-runner/cache/manifest.json'), 'utf8')
+  );
+  assert.equal(await exists(webpPath), true);
+  assert.equal(manifest.files[sourcePath].distPath, distPath);
+  assert.equal(manifest.files[sourcePath].webpPath, webpPath);
+});

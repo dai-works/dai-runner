@@ -157,9 +157,9 @@ export default class CacheManager {
       const outputs = this.outputPaths(entry, entry?.distPath);
       if (
         outputs.length > 0 &&
-        (await Promise.all(outputs.map((output) => this.fileExists(output)))).every(
-          Boolean
-        )
+        (
+          await Promise.all(outputs.map((output) => this.fileExists(output)))
+        ).every(Boolean)
       ) {
         continue;
       }
@@ -198,34 +198,33 @@ export default class CacheManager {
       }
 
       const cachedEntry = this.manifest.files[srcPath];
-      let sourceStat;
       try {
-        sourceStat = await fs.stat(srcPath);
+        await fs.access(srcPath);
       } catch {
         return true;
       }
 
-      // 主出力はキャッシュの内容にかかわらず必須。出力が消えていれば必ず再処理する。
-      if (!(await this.fileExists(distPath))) {
+      // manifest に処理記録が無ければ、外部が主出力を先に置いていても source を正として処理する。
+      if (!cachedEntry) {
         return true;
       }
 
-      let srcHash;
-      if (
-        cachedEntry?.size === sourceStat.size &&
-        cachedEntry?.mtimeMs === sourceStat.mtimeMs
-      ) {
-        srcHash = cachedEntry.hash;
-      } else {
-        srcHash = await this.getFileHash(srcPath);
-        if (!srcHash) return true;
-        this.pendingHashes.set(srcPath, srcHash);
-      }
-
-      // キャッシュに記録されているハッシュと比較
-      if (!cachedEntry || cachedEntry.hash !== srcHash) {
+      // 出力先の変更も再処理対象。現在の主出力だけが偶然存在しても、別設定で作った記録は使わない。
+      if (cachedEntry.distPath && cachedEntry.distPath !== distPath) {
         return true;
       }
+
+      // size / mtime が一致していても内容が同じとは限らないため、source の内容ハッシュを必ず照合する。
+      const srcHash = await this.getFileHash(srcPath);
+      if (!srcHash) return true;
+      this.pendingHashes.set(srcPath, srcHash);
+      if (cachedEntry.hash !== srcHash) {
+        return true;
+      }
+
+      // 記録された主出力は必須。出力が消えていれば必ず再処理する。
+      const recordedDistPath = cachedEntry.distPath || distPath;
+      if (!(await this.fileExists(recordedDistPath))) return true;
 
       // WebPファイルの存在チェック
       // 生成時に記録した webpPath を信頼する（拡張子からの推測ではなく実態ベース）。
@@ -272,6 +271,7 @@ export default class CacheManager {
       }
 
       // すべてのチェックをパスした場合は処理不要
+      this.pendingHashes.delete(srcPath);
       return false;
     } catch (err) {
       Logger.log('WARN', `キャッシュチェックでエラー: ${srcPath}`, err);
