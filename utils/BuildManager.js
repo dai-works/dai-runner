@@ -3,6 +3,7 @@ import { buildJs } from '../tasks/js/buildJs.js';
 import { buildCss } from '../tasks/css/buildCss.js';
 import { buildSitemap } from '../tasks/sitemap/buildSitemap.js';
 import CleanupManager from './CleanupManager.js';
+import CacheManager from './CacheManager.js';
 import TaskRunner from './TaskRunner.js';
 import Logger from './Logger.js';
 import { isCssUpToDate, isJsUpToDate, writeBuildStamp } from './incremental.js';
@@ -105,6 +106,22 @@ export default class BuildManager {
     }
 
     await CleanupManager.cleanBuildDirectories(config.paths, excludeFiles);
+
+    // branch 切り替えや起動時掃除で画像出力だけが消えた場合、古い manifest を残さない。
+    // 続く buildImages も出力実在を再確認するが、ここで整合させることで watch 中の
+    // 新規ファイル検出も同じ正しいキャッシュ状態から始められる。
+    if (imagesUseCache) {
+      const cache = CacheManager.shared();
+      await cache.initialize();
+      const removed = await cache.removeMissingOutputs();
+      if (removed > 0) {
+        await cache.save();
+        Logger.log(
+          'INFO',
+          `出力が見つからない画像キャッシュを ${removed} 件削除しました`
+        );
+      }
+    }
 
     // キャッシュ ON のままでも source に存在しない dist 画像（孤立ファイル）を削除する
     // useCache=false の場合はクリーンアップで dist が空になるため不要

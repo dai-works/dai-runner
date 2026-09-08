@@ -93,3 +93,24 @@ test('設定ハッシュはキー順に依存せず、値の違いを検出す�
     manager.getOptionsHash(changed)
   );
 });
+
+test('出力が消えたmanifestエントリだけを除去する', async (t) => {
+  const dir = await makeTmpDir(t);
+  const manager = new CacheManager(path.join(dir, 'cache'));
+  const keepSrc = path.join(dir, 'keep.png');
+  const keepDist = path.join(dir, 'keep.out.png');
+  const missingSrc = path.join(dir, 'missing.png');
+  const missingDist = path.join(dir, 'missing.out.png');
+  await Promise.all([
+    fs.writeFile(keepSrc, 'keep source'),
+    fs.writeFile(keepDist, 'keep output'),
+    fs.writeFile(missingSrc, 'missing source'),
+  ]);
+  await manager.initialize();
+  await manager.markProcessed(keepSrc, keepDist, {});
+  await manager.markProcessed(missingSrc, missingDist, {});
+
+  assert.equal(await manager.removeMissingOutputs(), 1);
+  assert.equal(keepSrc in manager.manifest.files, true);
+  assert.equal(missingSrc in manager.manifest.files, false);
+});

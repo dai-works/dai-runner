@@ -136,6 +136,41 @@ export default class CacheManager {
   }
 
   /**
+   * manifest のエントリが生成した出力パスを返す
+   * @param {Object} entry - manifest のファイルエントリ
+   * @param {string} distPath - 現在の設定から解決した主出力パス
+   * @returns {Array<string>} 実在が必要な出力パス
+   */
+  outputPaths(entry, distPath) {
+    return [distPath, entry?.webpPath, entry?.avifPath].filter(Boolean);
+  }
+
+  /**
+   * 出力が欠けた manifest エントリを除去する
+   * @returns {Promise<number>} 除去したエントリ数
+   */
+  async removeMissingOutputs() {
+    if (!this.manifest) return 0;
+
+    let removed = 0;
+    for (const [srcPath, entry] of Object.entries(this.manifest.files)) {
+      const outputs = this.outputPaths(entry, entry?.distPath);
+      if (
+        outputs.length > 0 &&
+        (await Promise.all(outputs.map((output) => this.fileExists(output)))).every(
+          Boolean
+        )
+      ) {
+        continue;
+      }
+      delete this.manifest.files[srcPath];
+      this.pendingHashes.delete(srcPath);
+      removed++;
+    }
+    return removed;
+  }
+
+  /**
    * ファイルを処理すべきかチェック
    * @param {string} srcPath - ソースファイルパス
    * @param {string} distPath - 出力ファイルパス
@@ -170,7 +205,7 @@ export default class CacheManager {
         return true;
       }
 
-      // 出力ファイルが存在するかチェック
+      // 主出力はキャッシュの内容にかかわらず必須。出力が消えていれば必ず再処理する。
       if (!(await this.fileExists(distPath))) {
         return true;
       }

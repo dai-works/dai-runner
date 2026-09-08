@@ -63,3 +63,94 @@ test('buildImagesは画像を最適化し、2回目はキャッシュ済みと�
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
   assert.equal(Object.keys(manifest.files).length, 3);
 });
+
+test('manifestに処理済みでも主出力またはWebPが無ければ再処理する', async (t) => {
+  const dir = await makeTmpDir(t);
+  const src = path.join(dir, 'source/images');
+  const dist = path.join(dir, 'dist/images');
+  await fs.mkdir(src, { recursive: true });
+  const sourcePath = path.join(src, 'image.png');
+  await sharp({
+    create: {
+      width: 2,
+      height: 2,
+      channels: 4,
+      background: { r: 0, g: 0, b: 255, alpha: 1 },
+    },
+  })
+    .png()
+    .toFile(sourcePath);
+
+  const cwd = process.cwd();
+  process.chdir(dir);
+  CacheManager.instances.clear();
+  t.after(() => {
+    process.chdir(cwd);
+    CacheManager.instances.clear();
+  });
+  Logger.setLogLevel('error');
+
+  const config = {
+    paths: { src, dist },
+    options: { convertToWebp: true, useCache: true },
+  };
+  await buildImages(config);
+  const distPath = path.join(dist, 'image.png');
+  await fs.unlink(distPath);
+
+  await buildImages(config);
+
+  assert.equal(await exists(distPath), true);
+  const webpPath = path.join(dist, 'image.webp');
+  assert.equal(await exists(webpPath), true);
+
+  await fs.unlink(webpPath);
+  await buildImages(config);
+
+  assert.equal(await exists(webpPath), true);
+});
+
+test('manifestと全出力が揃っていれば再処理をスキップする', async (t) => {
+  const dir = await makeTmpDir(t);
+  const src = path.join(dir, 'source/images');
+  const dist = path.join(dir, 'dist/images');
+  await fs.mkdir(src, { recursive: true });
+  const sourcePath = path.join(src, 'image.png');
+  await sharp({
+    create: {
+      width: 2,
+      height: 2,
+      channels: 4,
+      background: { r: 0, g: 255, b: 0, alpha: 1 },
+    },
+  })
+    .png()
+    .toFile(sourcePath);
+
+  const cwd = process.cwd();
+  process.chdir(dir);
+  CacheManager.instances.clear();
+  t.after(() => {
+    process.chdir(cwd);
+    CacheManager.instances.clear();
+  });
+  Logger.setLogLevel('error');
+
+  const config = {
+    paths: { src, dist },
+    options: { convertToWebp: true, useCache: true },
+  };
+  await buildImages(config);
+  const distPath = path.join(dist, 'image.png');
+  const webpPath = path.join(dist, 'image.webp');
+  const past = new Date('2020-01-01T00:00:00Z');
+  await Promise.all([
+    fs.utimes(distPath, past, past),
+    fs.utimes(webpPath, past, past),
+  ]);
+
+  await buildImages(config);
+
+  assert.equal((await fs.stat(distPath)).mtime.getTime(), past.getTime());
+  assert.equal((await fs.stat(webpPath)).mtime.getTime(), past.getTime());
+});
