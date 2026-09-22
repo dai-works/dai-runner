@@ -8,8 +8,9 @@
  *      dai-runner のバージョンが今回と一致する（minify / sourceMap の切り替えや更新を検知）
  *   2. エントリから導出した「あるべき成果物」（entry.css と、sourceMap 時は .map）が
  *      すべて存在し、dist にそれ以外の同種ファイルが無い（削除したエントリの残骸を検知）
- *   3. 成果物の最古の更新時刻が、source 配下すべて・dai-runner.config.js・
- *      dai-runner.config.local.js の最新の更新時刻より新しい
+ *   3. source のファイル集合・内容と設定ファイルが前回の記録と一致する
+ *      （削除や、更新日時を保持したコピーも検知する）
+ *   4. 成果物の最古の更新時刻が、source 配下すべて・設定の最新更新時刻より新しい
  *
  * 判定は保守的で、迷ったら「作り直す」側に倒す。本番ビルドでは使わない。
  */
@@ -38,20 +39,45 @@ async function statOrNull(filePath) {
   }
 }
 
-/** ディレクトリ配下（再帰）の指定拡張子ファイルの最新 mtime（ファイルが無ければ null） */
-async function newestMtime(dir, extensions) {
-  const pattern = toPosix(path.join(dir, '**', '*'));
-  const files = await glob(pattern, { nodir: true, dot: false });
-  let newest = null;
-  for (const file of files) {
-    if (!extensions.includes(path.extname(file).toLowerCase())) continue;
-    const stat = await statOrNull(file);
-    if (stat && (newest === null || stat.mtimeMs > newest)) {
-      newest = stat.mtimeMs;
+/** ファイル集合・内容・設定を記録する。読み取りが不確実なら再ビルドする。 */
+async function inputsState(paths, extensions, cwd) {
+  if (!paths?.src || !paths?.dist) return null;
+  try {
+    const src = path.resolve(cwd, paths.src);
+    const files = (await glob('**/*', { cwd: src, nodir: true, dot: false }))
+      .filter((file) => extensions.includes(path.extname(file).toLowerCase()))
+      .sort();
+    const hash = crypto.createHash('sha256');
+    // 入出力先の切替を、同名・同内容ファイルの集合と区別する。
+    hash.update(JSON.stringify([src, path.resolve(cwd, paths.dist)]));
+    let newest = 0;
+    const record = async (label, file) => {
+      const content = await fs.readFile(file);
+      const stat = await fs.stat(file);
+      hash.update(JSON.stringify(label));
+      hash.update(crypto.createHash('sha256').update(content).digest());
+      newest = Math.max(newest, stat.mtimeMs);
+    };
+    for (const file of files) {
+      await record(`source:${toPosix(file)}`, path.join(src, file));
     }
+    for (const name of ['dai-runner.config.js', 'dai-runner.config.local.js']) {
+      try {
+        await record(`config:${name}`, path.join(cwd, name));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        hash.update(JSON.stringify(`missing:${name}`));
+      }
+    }
+    return { hash: hash.digest('hex'), newest };
+  } catch {
+    // 走査中の削除・アクセス失敗を「変更なし」にしない。
+    return null;
   }
-  return newest;
 }
+
+const CSS_INPUTS = ['.scss', '.sass', '.css'];
+const JS_INPUTS = ['.js', '.mjs', '.cjs', '.json'];
 
 /** 成果物の集合が「期待どおり」か確認し、最古の mtime を返す（欠け・余分があれば null） */
 async function outputsState(distDir, expected, extension) {
@@ -85,31 +111,28 @@ async function readStamp(cwd) {
  * @param {{ css?: object, js?: object }} options - 実際に使った options
  * @param {string} version - dai-runner のバージョン
  * @param {string} [cwd]
+ * @param {{ css?: object, js?: object }} [paths] - 検証した入力・出力先
  */
-export async function writeBuildStamp(options, version, cwd = process.cwd()) {
+export async function writeBuildStamp(
+  options,
+  version,
+  cwd = process.cwd(),
+  paths = {}
+) {
+  const [css, js] = await Promise.all([
+    inputsState(paths.css, CSS_INPUTS, cwd),
+    inputsState(paths.js, JS_INPUTS, cwd),
+  ]);
   const stamp = {
     version,
     css: optionsHash({ ...DEFAULTS.css, ...(options.css || {}) }),
     js: optionsHash({ ...DEFAULTS.js, ...(options.js || {}) }),
+    inputs: { css: css?.hash ?? null, js: js?.hash ?? null },
     at: new Date().toISOString(),
   };
   const stampPath = path.join(cwd, STAMP_PATH);
   await fs.mkdir(path.dirname(stampPath), { recursive: true });
   await fs.writeFile(stampPath, JSON.stringify(stamp, null, 2));
-}
-
-/**
- * 設定ファイルの最新 mtime（無ければ null）
- */
-async function configMtime(cwd) {
-  let newest = null;
-  for (const name of ['dai-runner.config.js', 'dai-runner.config.local.js']) {
-    const stat = await statOrNull(path.join(cwd, name));
-    if (stat && (newest === null || stat.mtimeMs > newest)) {
-      newest = stat.mtimeMs;
-    }
-  }
-  return newest;
 }
 
 /**
@@ -154,10 +177,10 @@ export async function isCssUpToDate(paths, options, { version, cwd }) {
     if (oldestMap === null) return false;
   }
 
-  const newestSource = await newestMtime(paths.src, ['.scss', '.css']);
-  const newestConfig = await configMtime(base);
-  const newestInput = Math.max(newestSource ?? 0, newestConfig ?? 0);
-  return oldestCss > newestInput;
+  const inputs = await inputsState(paths, CSS_INPUTS, base);
+  return (
+    !!inputs && stamp.inputs?.css === inputs.hash && oldestCss > inputs.newest
+  );
 }
 
 /**
@@ -188,8 +211,8 @@ export async function isJsUpToDate(paths, options, { version, cwd }) {
     if (oldestMap === null) return false;
   }
 
-  const newestSource = await newestMtime(paths.src, ['.js', '.mjs', '.json']);
-  const newestConfig = await configMtime(base);
-  const newestInput = Math.max(newestSource ?? 0, newestConfig ?? 0);
-  return oldestJs > newestInput;
+  const inputs = await inputsState(paths, JS_INPUTS, base);
+  return (
+    !!inputs && stamp.inputs?.js === inputs.hash && oldestJs > inputs.newest
+  );
 }

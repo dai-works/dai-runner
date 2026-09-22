@@ -145,7 +145,12 @@ export default class BuildManager {
     await TaskRunner.runParallelTasks(buildTasks);
 
     // 次回の差分判定のために、今回使ったオプションと dai-runner のバージョンを記録
-    await writeBuildStamp(config.options, RUNNER_VERSION);
+    await writeBuildStamp(
+      config.options,
+      RUNNER_VERSION,
+      process.cwd(),
+      config.paths
+    );
 
     // sitemap.xmlを生成（ビルドタスク完了後）
     if (generateSitemap && config.sitemap) {
