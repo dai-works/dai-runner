@@ -9,6 +9,11 @@ import { optimizeImages } from './optimizeImages.js';
 import Logger from '../../utils/Logger.js';
 import CacheManager from '../../utils/CacheManager.js';
 import { createWatcher } from '../../utils/createWatcher.js';
+import {
+  forgetGeneratedAnimatedWebp,
+  getGeneratedAnimatedWebp,
+  hasCompetingSource,
+} from './animatedWebp.js';
 
 const IMAGE_RECOVERY_INTERVAL_MS = 30_000;
 
@@ -40,7 +45,7 @@ function watchImages({
 
     // 画像ファイルの監視を開始
     const watcher = createWatcher(srcDir, {
-      extensions: ['.jpg', '.jpeg', '.png', '.gif', '.svg', '.webp'],
+      extensions: ['.jpg', '.jpeg', '.png', '.apng', '.gif', '.svg', '.webp'],
       label: '画像の',
       awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
       onAdd: async (filePath) => {
@@ -65,19 +70,54 @@ function watchImages({
 
         const relativePath = path.relative(srcDir, filePath);
         const distPath = path.join(distDir, relativePath);
+        let generated = null;
 
         if (options.useCache !== false) {
           const cache = CacheManager.shared();
           await cache.initialize();
+          generated = cache.manifest?.files?.[filePath] || null;
           await cache.remove(filePath);
           await cache.save();
         }
 
-        await fs.unlink(distPath).catch(() => {});
-        const webpPath = distPath.replace(/\.(jpg|jpeg|png)$/i, '.webp');
-        await fs.unlink(webpPath).catch(() => {});
-        const avifPath = distPath.replace(/\.(jpg|jpeg|png|webp)$/i, '.avif');
-        await fs.unlink(avifPath).catch(() => {});
+        const collides = await hasCompetingSource(filePath);
+        const ext = path.extname(filePath).toLowerCase();
+        if (!(ext === '.webp' && collides)) {
+          await fs.unlink(distPath).catch(() => {});
+        }
+        // manifest にこの source の生成物として記録された派生だけを削除する。
+        // 同名ソースが残るときは、どちらの出力か判別できないので保持する。
+        if (!collides) {
+          const generatedWebp =
+            generated?.webpPath || getGeneratedAnimatedWebp(filePath);
+          const fallbackWebp =
+            options.useCache === false &&
+            ['.jpg', '.jpeg', '.png'].includes(ext)
+              ? distPath.replace(/\.[^.]+$/i, '.webp')
+              : null;
+          const fallbackAvif =
+            options.useCache === false &&
+            ['.jpg', '.jpeg', '.png', '.webp'].includes(ext)
+              ? distPath.replace(/\.[^.]+$/i, '.avif')
+              : null;
+          const webpPath = distPath.replace(/\.[^.]+$/, '.webp');
+          const avifPath = distPath.replace(/\.[^.]+$/, '.avif');
+          if (
+            (generatedWebp || fallbackWebp) === webpPath &&
+            webpPath !== distPath
+          ) {
+            await fs.rm(webpPath, { force: true });
+          }
+          if (
+            (generated?.avifPath || fallbackAvif) === avifPath &&
+            !(await fs
+              .stat(filePath.replace(/\.[^.]+$/, '.avif'))
+              .catch(() => null))
+          ) {
+            await fs.rm(avifPath, { force: true });
+          }
+        }
+        forgetGeneratedAnimatedWebp(filePath);
       },
     });
 

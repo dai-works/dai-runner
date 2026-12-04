@@ -5,6 +5,14 @@
 このフォーマットは [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/)
 に基づいており、バージョニングは [Semantic Versioning](https://semver.org/lang/ja/) に従います。
 
+## [Unreleased]
+
+### 修正
+
+- APNG を先頭フレームだけの静止画像へ変換しないようにし、原本をそのまま出力する。Python
+  3 と Pillow が利用できる場合は、全フレーム・透過・時間・ループを検証したアニメ WebP が原本より小さい場合だけ追加する
+- アニメ WebP を再圧縮時に静止化しないようにし、そのまま出力する。旧版が生成した APNG の静止キャッシュは再処理する
+
 ## [2.2.2] - 2026-09-22
 
 ### 修正

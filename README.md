@@ -158,6 +158,9 @@ npm run build
 - 画像の最適化（サイズ圧縮）
 - WebP 形式への自動変換（設定で有効時）
 - AVIF 形式の自動生成（設定で有効時。JPG/PNG/WebP から生成）
+- APNG はアニメーションを保ったままコピーします。`convertToWebp: true` かつ `python3`
+  が PATH 上にあり Pillow が利用可能なら、全フレーム・透過・表示時間・ループを検証したアニメ WebP を生成し、元 APNG より小さい場合だけ追加します。変換できない場合も APNG 原本を保持します。アニメ WebP も再圧縮せずコピーします。アニメ画像には
+  `maxWidth` と `imageQuality` を適用せず、AVIF を自動生成しません。
 - SVG の最適化
 - `images.excludeFromOptimization` による最適化対象外ファイルの指定
 - `options.images.useCache` による画像キャッシュの有効化

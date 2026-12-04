@@ -187,12 +187,13 @@ export default class CleanupManager {
     for (const relPath of srcRelativePaths) {
       expected.add(relPath);
       const ext = path.extname(relPath).toLowerCase();
-      const isJpgPng = ext === '.jpg' || ext === '.jpeg' || ext === '.png';
+      const isJpgPng =
+        ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.apng';
       if (convertToWebp && isJpgPng) {
-        expected.add(relPath.replace(/\.(jpg|jpeg|png)$/i, '.webp'));
+        expected.add(relPath.replace(/\.(jpg|jpeg|png|apng)$/i, '.webp'));
       }
       if (convertToAvif && (isJpgPng || ext === '.webp')) {
-        expected.add(relPath.replace(/\.(jpg|jpeg|png|webp)$/i, '.avif'));
+        expected.add(relPath.replace(/\.(jpg|jpeg|png|apng|webp)$/i, '.avif'));
       }
     }
     return expected;

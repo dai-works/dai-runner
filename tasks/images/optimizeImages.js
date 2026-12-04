@@ -8,13 +8,29 @@ import CacheManager from '../../utils/CacheManager.js';
 import { DEFAULTS } from '../../utils/defaults.js';
 import { toPosix } from '../../utils/paths.js';
 import { mapWithConcurrency } from '../../utils/concurrency.js';
+import { isAnimatedPng } from './isAnimatedPng.js';
+import { generateAnimatedWebp, hasCompetingSource } from './animatedWebp.js';
+
+// 出力先を変更した場合や同名の原稿が追加された場合も、別の成果物を消さない。
+async function removeObsoleteAvif(srcPath, distPath, previous) {
+  const avifPath = distPath.replace(/\.[^.]+$/, '.avif');
+  if (previous?.avifPath !== avifPath || (await hasCompetingSource(srcPath))) {
+    return;
+  }
+  const sourceAvif = srcPath.replace(/\.[^.]+$/, '.avif');
+  if (!(await fs.stat(sourceAvif).catch(() => null))) {
+    await fs.rm(avifPath, { force: true });
+  }
+}
 
 /**
  * 画像最適化を行うモジュール
  * - JPG/PNG: 品質調整と最大幅制限
  * - WebP: 自動変換（設定で有効時）
  * - AVIF: 自動生成（設定で有効時。JPG/PNG/WebP から生成）
- * - SVG/GIF: そのままコピー
+ * - APNG: 原本をコピーし、検証済みで容量が小さい場合だけアニメ WebP を生成
+ * - アニメ WebP/GIF: そのままコピー
+ * - SVG: 最適化
  *
  * @param {string} srcDir - 入力元ディレクトリのパス
  * @param {string} distDir - 出力先ディレクトリのパス
@@ -61,6 +77,8 @@ export async function optimizeImages(srcDir, distDir, options = {}) {
     // ここに convertToAvif / avifQuality を含めることで、AVIF 設定を変えたときに
     // optionsHash が変わり全ファイルが再処理される。
     const cacheOptions = {
+      // 旧版が APNG を静止 PNG / WebP として記録したキャッシュを無効化する。
+      imagePipelineVersion: 2,
       maxWidth: imageOptions.maxWidth,
       imageQuality: imageOptions.imageQuality,
       convertToWebp: imageOptions.convertToWebp,
@@ -75,6 +93,7 @@ export async function optimizeImages(srcDir, distDir, options = {}) {
       cache = CacheManager.shared();
       await cache.initialize();
     }
+    const previousFiles = cache ? { ...cache.manifest?.files } : {};
 
     // 除外ファイルのリスト
     const excludeList = imageOptions.excludeFromOptimization || [];
@@ -143,6 +162,7 @@ export async function optimizeImages(srcDir, distDir, options = {}) {
         '.jpg',
         '.jpeg',
         '.png',
+        '.apng',
         '.webp',
         '.svg',
         '.gif',
@@ -161,9 +181,52 @@ export async function optimizeImages(srcDir, distDir, options = {}) {
         return;
       }
 
+      // sharp は APNG を静止 PNG として読み、先頭フレームしか出力しない。
+      // acTL のある PNG は原本を保持し、専用ヘルパーが検証した WebP だけ追加する。
+      if (
+        (ext === '.png' || ext === '.apng') &&
+        (await isAnimatedPng(srcPath))
+      ) {
+        await fs.copyFile(srcPath, distPath);
+        const previous = previousFiles[srcPath];
+        await removeObsoleteAvif(srcPath, distPath, previous);
+        const expectedWebp = distPath.replace(/\.[^.]+$/, '.webp');
+        if (
+          !imageOptions.convertToWebp &&
+          previous?.webpPath === expectedWebp &&
+          !(await hasCompetingSource(srcPath))
+        ) {
+          await fs.rm(expectedWebp, { force: true });
+        }
+        const webpPath = imageOptions.convertToWebp
+          ? await generateAnimatedWebp(srcPath, distPath, previous?.webpPath)
+          : null;
+        Logger.log(
+          'INFO',
+          `APNG をアニメーションのままコピーしました: ${distPath}`
+        );
+        processedCount++;
+        if (cache) {
+          await cache.markProcessed(srcPath, distPath, cacheOptions, webpPath);
+        }
+        return;
+      }
+
       // 画像を処理
       const image = sharp(srcPath);
       const metadata = await image.metadata();
+
+      // アニメ WebP の通常の sharp 入力は先頭フレームのみ。再圧縮せず保持する。
+      if (metadata.format === 'webp' && metadata.pages > 1) {
+        await fs.copyFile(srcPath, distPath);
+        await removeObsoleteAvif(srcPath, distPath, previousFiles[srcPath]);
+        Logger.log('INFO', `アニメ WebP をそのままコピーしました: ${distPath}`);
+        processedCount++;
+        if (cache) {
+          await cache.markProcessed(srcPath, distPath, cacheOptions);
+        }
+        return;
+      }
 
       if (metadata.width > imageOptions.maxWidth) {
         image.resize(imageOptions.maxWidth);
