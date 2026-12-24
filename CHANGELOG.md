@@ -5,7 +5,7 @@
 このフォーマットは [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/)
 に基づいており、バージョニングは [Semantic Versioning](https://semver.org/lang/ja/) に従います。
 
-## [Unreleased]
+## [3.0.0] - 2026-12-24
 
 ### 削除（互換性なし）
 
