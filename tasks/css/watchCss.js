@@ -1,7 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
 import Logger from '../../utils/Logger.js';
-import { initScss } from './initScss.js';
 import { compileCss } from './compileCss.js';
 import { glob } from 'glob';
 import { createWatcher } from '../../utils/createWatcher.js';
@@ -84,12 +83,10 @@ export async function watchCss({ paths, options = {} } = {}) {
     Logger.log('DEBUG', `メインSCSSファイル数: ${mainFiles.size}`);
 
     const scheduler = createScssScheduler({
-      srcDir,
       paths,
       options,
       mainFiles,
       compile: processScss,
-      reindex: initScss,
     });
 
     const classify = (filePath) => ({
@@ -116,33 +113,17 @@ export async function watchCss({ paths, options = {} } = {}) {
           return;
         }
 
-        // 自分が書いた _index.scss は直後のコンパイルに含まれているので無視
-        if (scheduler.consumeSelfWrite(filePath)) {
-          Logger.log(
-            'DEBUG',
-            `自動生成した _index.scss の追加を無視: ${rel(filePath)}`
-          );
-          return;
-        }
-
-        // パーシャルが追加された場合は _index.scss を更新してから再コンパイル
+        // _index.scss への @forward は利用者が書く。先に書かれていて読み込みエラーになっていた場合も、ここで解消する
         Logger.log(
           'INFO',
           `パーシャルファイルが追加されました: ${rel(filePath)}`
         );
-        scheduler.request({ reindex: true });
+        scheduler.request({ all: true });
       },
       onChange: async (filePath) => {
         const { isPartial, isRootLevel } = classify(filePath);
 
         if (isPartial || !isRootLevel) {
-          if (scheduler.consumeSelfWrite(filePath)) {
-            Logger.log(
-              'DEBUG',
-              `自動生成した _index.scss の更新を無視: ${rel(filePath)}`
-            );
-            return;
-          }
           Logger.log(
             'INFO',
             `インポートファイル（${path.basename(
@@ -190,12 +171,12 @@ export async function watchCss({ paths, options = {} } = {}) {
           return;
         }
 
-        // パーシャルやサブディレクトリ内のファイルが削除された場合は _index.scss を更新してから再コンパイル
+        // @forward が残っていれば読み込みエラーを画面に出し、消し忘れに気づけるようにする
         Logger.log(
           'INFO',
           `パーシャルファイルが削除されました: ${rel(filePath)}`
         );
-        scheduler.request({ reindex: true });
+        scheduler.request({ all: true });
       },
     });
 

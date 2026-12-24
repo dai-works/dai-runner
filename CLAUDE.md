@@ -34,4 +34,5 @@ Release 作成まで release が自動で行う。事前確認は `--dry-run`、
 
 - タスク（`tasks/**`）はグローバル config を読まず、呼び出し元が dev/build を解決した `options`
   を引数で受ける（build に dev の設定が混ざった過去がある）
-- `_index.scss` は生成ヘッダ `// <dir> styles` で始まるものだけ自動更新する。手書きのものは触らない
+- `_index.scss` は作成も更新もしない。`@forward`
+  の並びはCSSの優先順位になるため、利用する側が管理する

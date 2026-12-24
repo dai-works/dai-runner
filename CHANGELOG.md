@@ -5,6 +5,21 @@
 このフォーマットは [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/)
 に基づいており、バージョニングは [Semantic Versioning](https://semver.org/lang/ja/) に従います。
 
+## [Unreleased]
+
+### 削除（互換性なし）
+
+- `_index.scss`
+  の自動生成・自動更新を廃止。SCSS ファイルを足すたびにフォルダの並びから作り直していたため、`@forward`
+  の順番が入れ替わり、同じ強さの指定の優先順位が変わって既存ページの表示がずれることがあった。今後は、パーシャルを追加・削除した側が
+  `_index.scss` に `@forward` を書く
+- 公開 API の `initScss` を削除
+
+### 移行方法
+
+- `_index.scss` が既にある案件は、そのまま使える（先頭の `// <dir> styles` は残っていてもよい）
+- `_index.scss` を Git 管理していない案件は、更新前のものをコミットしてから更新する
+
 ## [2.3.0] - 2026-12-04
 
 ### 修正

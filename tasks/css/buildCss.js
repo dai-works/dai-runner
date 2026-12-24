@@ -1,4 +1,3 @@
-import { initScss } from './initScss.js';
 import { compileCss } from './compileCss.js';
 import TaskRunner from '../../utils/TaskRunner.js';
 import path from 'path';
@@ -15,8 +14,6 @@ export async function buildCss({ paths, options = {} } = {}) {
   const mergedOptions = TaskRunner.mergeOptions(DEFAULTS.css, options);
 
   return TaskRunner.runTask('SCSSのビルド', async () => {
-    await initScss(paths.src);
-
     // ルート直下の非アンダースコア .scss のみをエントリとしてビルド
     const srcGlob = toPosix(path.join(paths.src, '[!_]*.scss'));
     const srcPaths = await glob(srcGlob, { nodir: true });

@@ -10,7 +10,6 @@ test('index.js が import でき、公開 API が揃っている（B-7 回帰）
     'CacheManager',
     'buildCss',
     'compileCss',
-    'initScss',
     'watchCss',
     'buildJs',
     'bundleJs',

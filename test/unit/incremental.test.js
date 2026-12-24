@@ -22,6 +22,7 @@ async function setupProject(t) {
   await fs.mkdir('source/images', { recursive: true });
   await fs.writeFile('source/scss/style.scss', '@use "./modules";\n');
   await fs.writeFile('source/scss/modules/_a.scss', '.a { color: red; }\n');
+  await fs.writeFile('source/scss/modules/_index.scss', '@forward "a";\n');
   await fs.writeFile(
     'source/js/main.js',
     'import { a } from "./modules/a.js";\nwindow.__a = a;\n'
@@ -137,23 +138,24 @@ test('incremental: 本番ビルド（incremental なし）は常にフルビル�
   );
 });
 
-test('incremental: dev停止中に削除したパーシャルをCSSと自動indexから除く', async (t) => {
+test('incremental: dev停止中に削除したパーシャルをCSSから除く', async (t) => {
   const { config } = await setupProject(t);
   await fs.writeFile(
     'source/scss/modules/_removed.scss',
     '.removed { color: red; }\n'
+  );
+  await fs.writeFile(
+    'source/scss/modules/_index.scss',
+    '@forward "a";\n@forward "removed";\n'
   );
   await BuildManager.executeBuild(config, '', { incremental: true });
   const beforeJs = (await fs.stat(JS)).mtimeMs;
   assert.match(await fs.readFile(CSS, 'utf8'), /\.removed/);
 
   await fs.rm('source/scss/modules/_removed.scss');
+  await fs.writeFile('source/scss/modules/_index.scss', '@forward "a";\n');
   await BuildManager.executeBuild(config, '', { incremental: true });
   assert.doesNotMatch(await fs.readFile(CSS, 'utf8'), /\.removed/);
-  assert.doesNotMatch(
-    await fs.readFile('source/scss/modules/_index.scss', 'utf8'),
-    /removed/
-  );
   assert.equal(
     (await fs.stat(JS)).mtimeMs,
     beforeJs,

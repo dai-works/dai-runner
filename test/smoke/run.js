@@ -268,16 +268,17 @@ async function smokeDev() {
     await sleep(500); // 遅れて出るスタックトレース行まで F の区間に含める
     const fEnd = dev.log.length;
 
-    // B. パーシャル追加 → _index.scss が更新され、CSS に反映
+    // B. パーシャル追加 → _index.scss は書き換えず、@forward を書いたら CSS に反映
+    const indexBefore = await fs.readFile(files.index, 'utf8');
     await fs.writeFile(files.newPartial, '.smoke-b {\n  color: blue;\n}\n');
+    await sleep(3000); // 追加の検知から再コンパイルまでを待つ
     check(
-      'B. パーシャル追加 → _index.scss に @forward が追加される',
-      await waitFor(async () =>
-        (await readOr(files.index)).includes('@forward "smoke-b"')
-      )
+      'B. パーシャル追加 → _index.scss を書き換えない',
+      (await readOr(files.index)) === indexBefore
     );
+    await fs.writeFile(files.index, `${indexBefore}@forward "smoke-b";\n`);
     check(
-      'B. パーシャル追加 → style.css に反映',
+      'B. @forward の追記 → style.css に反映',
       await waitFor(async () => (await readOr(files.css)).includes('.smoke-b'))
     );
 
@@ -296,15 +297,12 @@ async function smokeDev() {
     );
 
     // E. 削除 → 生成物も消える
+    await fs.writeFile(files.index, indexBefore);
     await fs.rm(files.newPartial);
     await fs.rm(files.newPng);
     check(
-      'E. パーシャル削除 → _index.scss と style.css から消える',
-      await waitFor(
-        async () =>
-          !(await readOr(files.index)).includes('smoke-b') &&
-          !(await readOr(files.css)).includes('.smoke-b')
-      )
+      'E. @forward とパーシャルの削除 → style.css から消える',
+      await waitFor(async () => !(await readOr(files.css)).includes('.smoke-b'))
     );
     check(
       'E. 画像削除 → 生成物（png / webp）が消える',

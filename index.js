@@ -17,7 +17,6 @@ export { loadConfig } from './utils/configLoader.js';
 // タスク - CSS
 export { buildCss } from './tasks/css/buildCss.js';
 export { compileCss } from './tasks/css/compileCss.js';
-export { initScss } from './tasks/css/initScss.js';
 export { watchCss } from './tasks/css/watchCss.js';
 
 // タスク - JavaScript
